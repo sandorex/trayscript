@@ -1,0 +1,14 @@
+[package]
+name = "trayscript"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ksni = "0.3.7"
+tokio = "1.54.1"
+clap = { version = "4.6.10", features = ["derive", "env"] }
+serde = { version = "1.0.229", features = ["derive"] }
+ron = "0.12.3"
+code-docs-rs = "0.2.0"
+# smol-macros = "0.1.1"
+# tray-icon = { version = "0.26.1", default-features = false, features = [ "ksni" ] }
