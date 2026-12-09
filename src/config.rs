@@ -1,6 +1,24 @@
 use std::path::PathBuf;
+use anyhow::Context;
 use code_docs::{code_docs_enum, code_docs_struct, DocumentedEnum, DocumentedStruct};
 use serde::{Deserialize, Serialize};
+use std::sync::atomic::AtomicUsize;
+
+// NOTE this id is used to number actions automatically so the user does not have to but the code
+// can still use the ids for state management
+static ITEM_ID: AtomicUsize = AtomicUsize::new(1);
+
+fn reset_id() {
+    ITEM_ID.store(1, std::sync::atomic::Ordering::Relaxed);
+}
+
+fn next_id() -> usize {
+    ITEM_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+}
+
+fn next_id_str() -> String {
+    format!("action#{}", next_id())
+}
 
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -39,6 +57,9 @@ code_docs_struct! {
         pub label: String,
 
         #[serde(default)]
+        pub id: String,
+
+        #[serde(default)]
         pub enabled: bool,
 
         #[serde(default)]
@@ -59,6 +80,7 @@ impl Default for MenuItemStandard {
     fn default() -> Self {
         Self {
             label: "Unnamed".to_string(),
+            id: next_id_str(),
             enabled: true,
             visible: true,
             icon_name: None,
@@ -72,6 +94,9 @@ code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct MenuItemCheck {
         pub label: String,
+
+        #[serde(default)]
+        pub id: String,
 
         #[serde(default)]
         pub enabled: bool,
@@ -103,6 +128,7 @@ impl Default for MenuItemCheck {
     fn default() -> Self {
         Self {
             label: "Unnamed".to_string(),
+            id: next_id_str(),
             enabled: true,
             visible: true,
             icon_name: None,
@@ -154,6 +180,9 @@ code_docs_struct! {
     pub struct MenuItemRadioGroup {
         pub label: String,
 
+        #[serde(default = "next_id_str")]
+        pub id: String,
+
         #[serde(default)]
         pub enabled: bool,
 
@@ -178,6 +207,7 @@ impl Default for MenuItemRadioGroup {
     fn default() -> Self {
         Self {
             label: "Unnamed".to_string(),
+            id: next_id_str(),
             enabled: true,
             visible: true,
             icon_name: None,
@@ -200,13 +230,24 @@ code_docs_enum! {
 }
 
 code_docs_struct! {
-    #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+    #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
     pub struct Config {
         /// Tray indicator identifier, must be unique
         pub id: String,
 
         /// Title shown when hovering over tray icon
         pub title: String,
+
+        /// Adds exit menu entry at the bottom
+        #[serde(default)]
+        pub impl_exit: bool,
+
+        // NOTE this is meant for one script to do everything so you dont have to write too much
+        // configuration in the RON format
+        // TODO in detail what arguments are passed
+        /// Command ran when any action is triggered
+        #[serde(default)]
+        pub command_any_action: Option<String>,
 
         /// Should left click open the menu automatically
         #[serde(default)]
@@ -243,5 +284,22 @@ code_docs_struct! {
         /// The items of the menu
         #[serde(default)]
         pub items: Vec<MenuItem>,
+    }
+}
+
+impl Config {
+    pub fn from_file(path: &str) -> anyhow::Result<Self> {
+        let contents = std::fs::read_to_string(path)
+            .with_context(|| anyhow::anyhow!("could not read {path:?}"))?;
+
+        Self::from_string(&contents)
+    }
+
+    pub fn from_string(input: &str) -> anyhow::Result<Self> {
+        // reset id always
+        reset_id();
+
+        ron::from_str(input)
+            .with_context(|| anyhow::anyhow!("Could not parse input string"))
     }
 }
