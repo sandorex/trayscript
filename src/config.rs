@@ -17,7 +17,7 @@ fn next_id() -> usize {
 }
 
 fn next_id_str() -> String {
-    format!("action#{}", next_id())
+    format!("item#{}", next_id())
 }
 
 code_docs_struct! {
@@ -110,6 +110,10 @@ code_docs_struct! {
         #[serde(default)]
         pub icon_path: Option<PathBuf>,
 
+        /// Makes the checkbox start checked
+        #[serde(default)]
+        pub checked: bool,
+
         /// Called each time it is pressed, first argument is state
         #[serde(default)]
         pub command: Option<String>,
@@ -133,6 +137,7 @@ impl Default for MenuItemCheck {
             visible: true,
             icon_name: None,
             icon_path: None,
+            checked: false,
             command: None,
             command_on: None,
             command_off: None,
@@ -198,6 +203,10 @@ code_docs_struct! {
         #[serde(default)]
         pub items: Vec<RadioItem>,
 
+        /// Which item is selected in the radio group
+        #[serde(default)]
+        pub index: usize,
+
         #[serde(default)]
         pub command_on_change: Option<String>,
     }
@@ -213,6 +222,7 @@ impl Default for MenuItemRadioGroup {
             icon_name: None,
             icon_path: None,
             items: vec![],
+            index: 0,
             command_on_change: None,
         }
     }

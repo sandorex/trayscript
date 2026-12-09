@@ -20,7 +20,7 @@ use ksni::TrayMethods;
 
 #[derive(Debug, Default)]
 struct TrayIcon {
-    config: config::Config,
+    pub config: config::Config,
 
     /// Contains state of CheckBox items
     checkbox_state: HashSet<String>,
@@ -36,48 +36,118 @@ impl TrayIcon {
         // TODO icon_data loading
         match item {
             config::MenuItem::Separator => ksni::MenuItem::<Self>::Separator,
-            config::MenuItem::Standard(x) => ksni::MenuItem::Standard(StandardItem {
-                label: x.label,
-                enabled: x.enabled,
-                visible: x.visible,
-                icon_name: x.icon_name.unwrap_or_default(),
+            config::MenuItem::Standard(standard) => ksni::MenuItem::Standard(StandardItem {
+                label: standard.label,
+                enabled: standard.enabled,
+                visible: standard.visible,
+                icon_name: standard.icon_name.unwrap_or_default(),
                 activate: Box::new(move |_| {
-                    println!("activate id {:?}", x.id);
-                    println!("command should be ran {:?}", x.command.as_ref());
+                    Self::execute_any(&standard.id, "");
+
+                    if let Some(command) = &standard.command {
+                        Self::execute(command, "");
+                    }
+                    // println!("activate id {:?}", standard.id);
+                    // println!("command should be ran {:?}", standard.command.as_ref());
                 }),
 
                 ..Default::default()
             }),
-            config::MenuItem::Check(x) => ksni::MenuItem::Checkmark(CheckmarkItem {
-                label: x.label,
-                enabled: x.enabled,
-                visible: x.visible,
-                icon_name: x.icon_name.unwrap_or_default(),
-                checked: self.checkbox_state.contains(&x.id),
+            config::MenuItem::Check(check) => ksni::MenuItem::Checkmark(CheckmarkItem {
+                label: check.label,
+                enabled: check.enabled,
+                visible: check.visible,
+                icon_name: check.icon_name.unwrap_or_default(),
+                checked: self.checkbox_state.contains(&check.id) != check.checked, // NOTE: XOR
                 activate: Box::new(move |s| {
-                    println!("activate id {:?}", x.id);
-                    println!("command should be ran {:?}", x.command.as_ref());
+                    let value = format!("{}", (s.checkbox_state.contains(&check.id) != check.checked));
+                    Self::execute_any(&check.id, &value);
 
-                    if s.checkbox_state.contains(&x.id) {
-                        s.checkbox_state.remove(&x.id);
-                        println!("command when on {:?}", x.command_on.as_ref());
+                    if let Some(command) = &check.command {
+                        // TODO this should also get the value argument
+                        Self::execute(command, &value);
+                    }
+
+                    let on = || {
+                        if let Some(command) = &check.command_on {
+                            Self::execute(command, "");
+                        }
+                    };
+
+                    let off = || {
+                        if let Some(command) = &check.command_off {
+                            Self::execute(command, "");
+                        }
+                    };
+                    // println!("activate id {:?}", check.id);
+                    // println!("command should be ran {:?}", check.command.as_ref());
+
+                    if s.checkbox_state.contains(&check.id) {
+                        s.checkbox_state.remove(&check.id);
+
+                        if check.checked {
+                            on();
+                            // println!("command when on {:?}", check.command_on.as_ref());
+                        } else {
+                            off();
+                            // println!("command when off {:?}", check.command_off.as_ref());
+                        }
                     } else {
-                        s.checkbox_state.insert(x.id.clone());
-                        println!("command when off {:?}", x.command_off.as_ref());
+                        s.checkbox_state.insert(check.id.clone());
+
+                        if check.checked {
+                            off();
+                            // println!("command when off {:?}", check.command_on.as_ref());
+                        } else {
+                            on();
+                            // println!("command when on {:?}", check.command_off.as_ref());
+                        }
                     }
                 }),
                 ..Default::default()
             }),
-            config::MenuItem::RadioGroup(x) => ksni::MenuItem::RadioGroup(RadioGroup {
-                selected: 1,
+            config::MenuItem::RadioGroup(group) => ksni::MenuItem::RadioGroup(RadioGroup {
+                // use the predefined index for first value
+                selected: *self.radiogroup_state.get(&group.id).unwrap_or(&group.index),
                 select: Box::new(move |s, i| {
-                    s.radiogroup_state.insert(x.id.clone(), i);
-                    println!("radiogroup state change {:?} -> {:?}", x.id, i);
+                    s.radiogroup_state.insert(group.id.clone(), i);
+
+                    let index = format!("{}", i);
+                    Self::execute_any(&group.id, &index);
+
+                    if let Some(command) = &group.command_on_change {
+                        Self::execute(command, &index);
+                    }
+                    // println!("radiogroup state change {:?} -> {:?}", group.id, i);
                 }),
+                options: group.items.into_iter().map(|x| ksni::menu::RadioItem {
+                    label: x.label,
+                    enabled: x.enabled,
+                    visible: x.visible,
+                    icon_name: x.icon_name.unwrap_or_default(),
+                    ..Default::default()
+                }).collect(),
                 ..Default::default()
             }),
-            _ => todo!(),
+            config::MenuItem::SubMenu(menu) => ksni::MenuItem::SubMenu(SubMenu {
+                label: menu.label,
+                enabled: menu.enabled,
+                visible: menu.visible,
+                icon_name: menu.icon_name.unwrap_or_default(),
+                // just convert the items
+                submenu: menu.items.clone().into_iter().map(|x| self.convert(x)).collect(),
+                ..Default::default()
+            }),
         }
+    }
+
+    // TODO these should take any amount of args
+    fn execute_any(id: &str, arg: &str) {
+        println!("would execute any with args \"{id} {arg}\"");
+    }
+
+    fn execute(command: &str, arg: &str) {
+        println!("would execute \"{command} {arg}\"");
     }
 }
 
@@ -89,7 +159,7 @@ impl ksni::Tray for TrayIcon {
     }
 
     fn icon_name(&self) -> String {
-        self.config.icon_name.clone().unwrap_or_else(|| "help-about".to_string()) // TODO what to do when missing?
+        self.config.icon_name.clone().unwrap_or_default()
     }
 
     fn title(&self) -> String {
@@ -97,21 +167,56 @@ impl ksni::Tray for TrayIcon {
     }
 
     fn scroll(&mut self, delta: i32, orientation: ksni::Orientation) {
-        println!("Scrolled by {delta} {orientation:?}");
+        match orientation {
+            ksni::Orientation::Horizontal => {}, // TODO im ignoring it for now
+            ksni::Orientation::Vertical => {
+                let delta_str = format!("{}", delta);
+                Self::execute_any(&self.id(), &delta_str);
+
+                if let Some(command) = &self.config.command_scroll {
+                    Self::execute(command, &delta_str);
+                }
+
+                // NOTE i do not want negative sign in these arguments
+                let delta_str = format!("{}", delta.abs());
+                if delta > 0 {
+                    if let Some(command) = &self.config.command_scroll_up {
+                        Self::execute(command, &delta_str);
+                    }
+                } else {
+                    if let Some(command) = &self.config.command_scroll_down {
+                        Self::execute(command, &delta_str);
+                    }
+                }
+            },
+        }
+        // println!("Scrolled by {delta} {orientation:?}");
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        println!("activate");
+        // println!("activate");
+        Self::execute_any(&self.id(), "activate");
+
+        if let Some(command) = &self.config.command_activate {
+            // TODO this should also get the value argument
+            Self::execute(command, "");
+        }
     }
 
     fn secondary_activate(&mut self, _x: i32, _y: i32) {
-        println!("secondary activate");
+        // println!("secondary activate");
+        Self::execute_any(&self.id(), "activate2");
+
+        if let Some(command) = &self.config.command_activate_secondary {
+            // TODO this should also get the value argument
+            Self::execute(command, "");
+        }
     }
 
     fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
         use ksni::menu::*;
 
-        // TODO i think these can be computed only once and cached
+        // NOTE these cannot be cached due to the state of RadioGroup and CheckBox
         let mut items: Vec<ksni::MenuItem<Self>> = Vec::new();
 
         for item in &self.config.items {
@@ -122,7 +227,7 @@ impl ksni::Tray for TrayIcon {
             items.push(MenuItem::Standard(StandardItem {
                 label: "Exit".into(),
                 icon_name: "application-exit".into(),
-                activate: Box::new(|_| std::process::exit(0)),
+                activate: Box::new(|_| std::process::exit(0)), // TODO does this quit properly?
                 ..Default::default()
             }));
         }
@@ -131,6 +236,7 @@ impl ksni::Tray for TrayIcon {
     }
 }
 
+// TODO read the actual config file from cli args
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     // TODO prevent starting twice with same config, prob use the id?
@@ -148,7 +254,57 @@ async fn main() {
             config::MenuItem::Standard(config::MenuItemStandard {
                 ..Default::default()
             }),
-            config::MenuItem::Check(Default::default()),
+            config::MenuItem::Check(config::MenuItemCheck {
+                ..Default::default()
+            }),
+            config::MenuItem::Check(config::MenuItemCheck {
+                id: "my_checkbox".to_string(),
+                label: "inverted".to_string(),
+                checked: true,
+                ..Default::default()
+            }),
+            config::MenuItem::Separator,
+            config::MenuItem::RadioGroup(config::MenuItemRadioGroup {
+                index: 2,
+                items: vec![
+                    config::RadioItem {
+                        ..Default::default()
+                    },
+                    config::RadioItem {
+                        ..Default::default()
+                    },
+                    config::RadioItem {
+                        ..Default::default()
+                    }
+                ],
+                ..Default::default()
+            }),
+            config::MenuItem::SubMenu(config::MenuItemSubMenu {
+                items: vec![
+                    config::MenuItem::Standard(config::MenuItemStandard {
+                        label: "Hello!".to_string(),
+                        ..Default::default()
+                    }),
+                    config::MenuItem::Standard(config::MenuItemStandard {
+                        label: "World!".to_string(),
+                        ..Default::default()
+                    }),
+                    config::MenuItem::SubMenu(config::MenuItemSubMenu {
+                        items: vec![
+                            config::MenuItem::Standard(config::MenuItemStandard {
+                                label: "World!".to_string(),
+                                ..Default::default()
+                            }),
+                            config::MenuItem::Standard(config::MenuItemStandard {
+                                label: "Hello!".to_string(),
+                                ..Default::default()
+                            }),
+                        ],
+                        ..Default::default()
+                    }),
+                ],
+                ..Default::default()
+            }),
             config::MenuItem::Separator,
         ],
         ..Default::default()
@@ -161,23 +317,7 @@ async fn main() {
         ..Default::default()
     };
 
-    let handle = tray.spawn().await.unwrap();
-
-    // let mut ticker = tokio::time::interval(Duration::from_secs(5));
-    // loop {
-    //     ticker.tick().await;
-    //     handle
-    //         .update(|tray: &mut MyTray| {
-    //             // tray.counter += 1;
-    //         })
-    //         .await;
-    // }
-
-    // tokio::time::sleep(std::time::Duration::from_secs(5)).await;
-    //
-    // handle.update(|tray: &mut MyTray| {
-    //     tray.checked = true
-    // }).await;
+    let _handle = tray.spawn().await.unwrap();
 
     std::future::pending().await
 }

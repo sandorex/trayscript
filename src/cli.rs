@@ -1,10 +1,13 @@
 use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 
+// TODO allow aliases like "cosmic" which would load ~/.config/trayscript/cosmic.ron
 #[derive(Parser, Debug, Clone)]
 #[command(author, version, about)]
 pub struct Cli {
-    
+    /// Prints example config and runs it for demo purposes
+    #[clap(long, exclusive = true)]
+    pub example: bool,
 }
 
 #[derive(Args, Debug, Clone)]
