@@ -1,5 +1,6 @@
 mod cli;
 mod config;
+mod docs;
 
 use std::collections::{HashMap, HashSet};
 use clap::Parser;
@@ -259,6 +260,16 @@ async fn main() {
     let cli_args = cli::Cli::parse();
     dbg!(&cli_args);
 
+    if cli_args.docs {
+        docs::print_docs();
+        return;
+    }
+
+    // TODO
+    if cli_args.example {
+        todo!("example not implemented yet");
+    }
+
     let config = config::Config {
         id: "io.github.sandorex.trayscript".to_string(),
         impl_exit: true,
@@ -325,9 +336,14 @@ async fn main() {
         ..Default::default()
     };
 
+    if config.id.trim().is_empty() {
+        log::error!("Config id is empty");
+        return;
+    }
+
     log::info!("Initialization id={:?} title={:?}", config.id, config.title);
 
-    // println!("{}", ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default()).unwrap());
+    println!("{}", ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default()).unwrap());
 
     let tray = TrayIcon {
         config,

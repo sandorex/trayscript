@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 use anyhow::Context;
-use code_docs::{code_docs_enum, code_docs_struct, DocumentedEnum, DocumentedStruct};
+use code_docs::{code_docs_enum, code_docs_struct, DocumentedStruct};
 use serde::{Deserialize, Serialize};
 use std::sync::atomic::AtomicUsize;
 
@@ -25,15 +25,19 @@ code_docs_struct! {
     pub struct RadioItem {
         pub label: String,
 
+        /// @optional
         #[serde(default)]
         pub enabled: bool,
 
+        /// @optional
         #[serde(default)]
         pub visible: bool,
 
+        /// @optional
         #[serde(default)]
         pub icon_name: Option<String>,
 
+        /// @optional
         #[serde(default)]
         pub icon_path: Option<PathBuf>,
     }
@@ -51,26 +55,34 @@ impl Default for RadioItem {
     }
 }
 
+// TODO rename to Generic or Item or smth??
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
     pub struct MenuItemStandard {
         pub label: String,
 
+        /// @optional
         #[serde(default)]
         pub id: String,
 
+        /// @optional
         #[serde(default)]
         pub enabled: bool,
 
+        /// @optional
         #[serde(default)]
         pub visible: bool,
 
+        /// @optional
         #[serde(default)]
         pub icon_name: Option<String>,
 
+        /// @optional
         #[serde(default)]
         pub icon_path: Option<PathBuf>,
 
+        /// @optional
+        /// Command ran when item is clicked
         #[serde(default)]
         pub command: Option<String>,
     }
@@ -95,33 +107,42 @@ code_docs_struct! {
     pub struct MenuItemCheck {
         pub label: String,
 
+        /// @optional
         #[serde(default)]
         pub id: String,
 
+        /// @optional
         #[serde(default)]
         pub enabled: bool,
 
+        /// @optional
         #[serde(default)]
         pub visible: bool,
 
+        /// @optional
         #[serde(default)]
         pub icon_name: Option<String>,
 
+        /// @optional
         #[serde(default)]
         pub icon_path: Option<PathBuf>,
 
+        /// @optional
         /// Makes the checkbox start checked
         #[serde(default)]
         pub checked: bool,
 
+        /// @optional
         /// Called each time it is pressed, first argument is state
         #[serde(default)]
         pub command: Option<String>,
 
+        /// @optional
         /// Called only when checkmark is toggled on
         #[serde(default)]
         pub command_on: Option<String>,
 
+        /// @optional
         /// Called only when checkmark is toggled off
         #[serde(default)]
         pub command_off: Option<String>,
@@ -150,19 +171,23 @@ code_docs_struct! {
     pub struct MenuItemSubMenu {
         pub label: String,
 
+        /// @optional
         #[serde(default)]
         pub enabled: bool,
 
+        /// @optional
         #[serde(default)]
         pub visible: bool,
 
+        /// @optional
         #[serde(default)]
         pub icon_name: Option<String>,
 
+        /// @optional
         #[serde(default)]
         pub icon_path: Option<PathBuf>,
 
-        #[serde(default)]
+        /// Items contained in the submenu
         pub items: Vec<MenuItem>,
     }
 }
@@ -185,28 +210,36 @@ code_docs_struct! {
     pub struct MenuItemRadioGroup {
         pub label: String,
 
+        /// @optional
         #[serde(default = "next_id_str")]
         pub id: String,
 
+        /// @optional
         #[serde(default)]
         pub enabled: bool,
 
+        /// @optional
         #[serde(default)]
         pub visible: bool,
 
+        /// @optional
         #[serde(default)]
         pub icon_name: Option<String>,
 
+        /// @optional
         #[serde(default)]
         pub icon_path: Option<PathBuf>,
 
-        #[serde(default)]
+        /// Radio items contained inside the group
         pub items: Vec<RadioItem>,
 
-        /// Which item is selected in the radio group
+        /// @optional
+        /// Which item is selected in the radio group at the start
         #[serde(default)]
         pub index: usize,
 
+        /// @optional
+        /// Command called whenever the selected index changes with new index as the argument
         #[serde(default)]
         pub command_on_change: Option<String>,
     }
@@ -240,6 +273,7 @@ code_docs_enum! {
 }
 
 code_docs_struct! {
+    /// Contains all the settings for the tray icon and its items
     #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
     pub struct Config {
         /// Tray indicator identifier, must be unique
@@ -248,51 +282,52 @@ code_docs_struct! {
         /// Title shown when hovering over tray icon
         pub title: String,
 
+        /// @optional
         /// Adds exit menu entry at the bottom
         #[serde(default)]
         pub impl_exit: bool,
 
-        // NOTE this is meant for one script to do everything so you dont have to write too much
-        // configuration in the RON format
-        // TODO in detail what arguments are passed
-        /// Command ran when any action is triggered
+        /// @optional
+        /// Command ran when any action is triggered, first argument is always id of the element
         #[serde(default)]
         pub command_any_action: Option<String>,
 
-        /// Should left click open the menu automatically
-        #[serde(default)]
-        pub open_menu_on_activate: bool,
-
+        /// @optional
         /// Command ran when icon is pressed with left click
         #[serde(default)]
         pub command_activate: Option<String>,
 
+        /// @optional
         /// Command ran when icon is pressed with middle click
         #[serde(default)]
         pub command_activate_secondary: Option<String>,
 
+        /// @optional
         /// Command ran when icon is pressed with icon is scrolled
         #[serde(default)]
         pub command_scroll: Option<String>,
 
+        /// @optional
         /// Command ran when icon is pressed with icon is scrolled up
         #[serde(default)]
         pub command_scroll_up: Option<String>,
 
+        /// @optional
         /// Command ran when icon is pressed with icon is scrolled down
         #[serde(default)]
         pub command_scroll_down: Option<String>,
 
+        /// @optional
         /// Icon name of the tray icon
         #[serde(default)]
         pub icon_name: Option<String>,
 
+        /// @optional
         /// Icon path of the tray icon
         #[serde(default)]
         pub icon_path: Option<String>,
 
         /// The items of the menu
-        #[serde(default)]
         pub items: Vec<MenuItem>,
     }
 }

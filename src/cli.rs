@@ -8,6 +8,10 @@ pub struct Cli {
     /// Prints example config and runs it for demo purposes
     #[clap(long, exclusive = true)]
     pub example: bool,
+
+    /// Prints compile-time documentation for the config types
+    #[clap(long, exclusive = true)]
+    pub docs: bool,
 }
 
 #[derive(Args, Debug, Clone)]
