@@ -11,5 +11,7 @@ serde = { version = "1.0.229", features = ["derive"] }
 ron = "0.12.3"
 code-docs-rs = "0.2.0"
 anyhow = "1.0.105"
+env_logger = "0.11.13"
+log = "0.4.35"
 # smol-macros = "0.1.1"
 # tray-icon = { version = "0.26.1", default-features = false, features = [ "ksni" ] }

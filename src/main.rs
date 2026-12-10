@@ -41,14 +41,16 @@ impl TrayIcon {
                 enabled: standard.enabled,
                 visible: standard.visible,
                 icon_name: standard.icon_name.unwrap_or_default(),
-                activate: Box::new(move |_| {
-                    Self::execute_any(&standard.id, "");
+                activate: Box::new(move |s| {
+                    log::debug!("Item {:?} activated", standard.id);
+
+                    if let Some(command) = &s.config.command_any_action {
+                        Self::execute(command, vec![&standard.id, "item"]);
+                    }
 
                     if let Some(command) = &standard.command {
-                        Self::execute(command, "");
+                        Self::execute(command, vec![]);
                     }
-                    // println!("activate id {:?}", standard.id);
-                    // println!("command should be ran {:?}", standard.command.as_ref());
                 }),
 
                 ..Default::default()
@@ -60,47 +62,45 @@ impl TrayIcon {
                 icon_name: check.icon_name.unwrap_or_default(),
                 checked: self.checkbox_state.contains(&check.id) != check.checked, // NOTE: XOR
                 activate: Box::new(move |s| {
-                    let value = format!("{}", (s.checkbox_state.contains(&check.id) != check.checked));
-                    Self::execute_any(&check.id, &value);
+                    let value = s.checkbox_state.contains(&check.id) != check.checked;
+                    log::debug!("CheckBox {:?} activated, value: {value} -> {}", check.id, !value);
+
+                    let value_str = format!("{}", value);
+                    if let Some(command) = &s.config.command_any_action {
+                        Self::execute(command, vec![&check.id, "check", &value_str]);
+                    }
 
                     if let Some(command) = &check.command {
-                        // TODO this should also get the value argument
-                        Self::execute(command, &value);
+                        Self::execute(command, vec![&value_str]);
                     }
 
                     let on = || {
                         if let Some(command) = &check.command_on {
-                            Self::execute(command, "");
+                            Self::execute(command, vec![]);
                         }
                     };
 
                     let off = || {
                         if let Some(command) = &check.command_off {
-                            Self::execute(command, "");
+                            Self::execute(command, vec![]);
                         }
                     };
-                    // println!("activate id {:?}", check.id);
-                    // println!("command should be ran {:?}", check.command.as_ref());
 
                     if s.checkbox_state.contains(&check.id) {
                         s.checkbox_state.remove(&check.id);
 
                         if check.checked {
                             on();
-                            // println!("command when on {:?}", check.command_on.as_ref());
                         } else {
                             off();
-                            // println!("command when off {:?}", check.command_off.as_ref());
                         }
                     } else {
                         s.checkbox_state.insert(check.id.clone());
 
                         if check.checked {
                             off();
-                            // println!("command when off {:?}", check.command_on.as_ref());
                         } else {
                             on();
-                            // println!("command when on {:?}", check.command_off.as_ref());
                         }
                     }
                 }),
@@ -110,15 +110,17 @@ impl TrayIcon {
                 // use the predefined index for first value
                 selected: *self.radiogroup_state.get(&group.id).unwrap_or(&group.index),
                 select: Box::new(move |s, i| {
-                    s.radiogroup_state.insert(group.id.clone(), i);
+                    let old = s.radiogroup_state.insert(group.id.clone(), i).unwrap_or(group.index);
+                    log::debug!("RadioGroup {:?} activated, index: {old} -> {i}", group.id);
 
                     let index = format!("{}", i);
-                    Self::execute_any(&group.id, &index);
+                    if let Some(command) = &s.config.command_any_action {
+                        Self::execute(command, vec![&group.id, "radio", &index]);
+                    }
 
                     if let Some(command) = &group.command_on_change {
-                        Self::execute(command, &index);
+                        Self::execute(command, vec![&index]);
                     }
-                    // println!("radiogroup state change {:?} -> {:?}", group.id, i);
                 }),
                 options: group.items.into_iter().map(|x| ksni::menu::RadioItem {
                     label: x.label,
@@ -141,13 +143,9 @@ impl TrayIcon {
         }
     }
 
-    // TODO these should take any amount of args
-    fn execute_any(id: &str, arg: &str) {
-        println!("would execute any with args \"{id} {arg}\"");
-    }
-
-    fn execute(command: &str, arg: &str) {
-        println!("would execute \"{command} {arg}\"");
+    // TODO make command an option?
+    fn execute(command: &str, args: Vec<&str>) {
+        println!("would execute \"{command} {}\"", args.join(" "));
     }
 }
 
@@ -167,49 +165,56 @@ impl ksni::Tray for TrayIcon {
     }
 
     fn scroll(&mut self, delta: i32, orientation: ksni::Orientation) {
+        log::debug!("Scroll {delta} {orientation:?}");
+
         match orientation {
             ksni::Orientation::Horizontal => {}, // TODO im ignoring it for now
             ksni::Orientation::Vertical => {
                 let delta_str = format!("{}", delta);
-                Self::execute_any(&self.id(), &delta_str);
+                if let Some(command) = &self.config.command_any_action {
+                    Self::execute(command, vec![&self.id(), "vscroll", &delta_str]);
+                }
 
                 if let Some(command) = &self.config.command_scroll {
-                    Self::execute(command, &delta_str);
+                    Self::execute(command, vec![&delta_str]);
                 }
 
                 // NOTE i do not want negative sign in these arguments
                 let delta_str = format!("{}", delta.abs());
                 if delta > 0 {
                     if let Some(command) = &self.config.command_scroll_up {
-                        Self::execute(command, &delta_str);
+                        Self::execute(command, vec![&delta_str]);
                     }
                 } else {
                     if let Some(command) = &self.config.command_scroll_down {
-                        Self::execute(command, &delta_str);
+                        Self::execute(command, vec![&delta_str]);
                     }
                 }
             },
         }
-        // println!("Scrolled by {delta} {orientation:?}");
     }
 
     fn activate(&mut self, _x: i32, _y: i32) {
-        // println!("activate");
-        Self::execute_any(&self.id(), "activate");
+        log::debug!("Activate");
+
+        if let Some(command) = &self.config.command_any_action {
+            Self::execute(command, vec![&self.id(), "activate"]);
+        }
 
         if let Some(command) = &self.config.command_activate {
-            // TODO this should also get the value argument
-            Self::execute(command, "");
+            Self::execute(command, vec![]);
         }
     }
 
     fn secondary_activate(&mut self, _x: i32, _y: i32) {
-        // println!("secondary activate");
-        Self::execute_any(&self.id(), "activate2");
+        log::debug!("Activate2");
+
+        if let Some(command) = &self.config.command_any_action {
+            Self::execute(command, vec![&self.id(), "activate2"]);
+        }
 
         if let Some(command) = &self.config.command_activate_secondary {
-            // TODO this should also get the value argument
-            Self::execute(command, "");
+            Self::execute(command, vec![]);
         }
     }
 
@@ -239,6 +244,16 @@ impl ksni::Tray for TrayIcon {
 // TODO read the actual config file from cli args
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(
+        if cfg!(debug_assertions) {
+            // more verbose output for debug builds
+            "debug"
+        } else {
+            // NOTE as the utility is not meant to be ran manually a little verbosity is ok
+            "info"
+        }
+    )).init();
+
     // TODO prevent starting twice with same config, prob use the id?
 
     let cli_args = cli::Cli::parse();
@@ -310,7 +325,9 @@ async fn main() {
         ..Default::default()
     };
 
-    println!("{}", ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default()).unwrap());
+    log::info!("Initialization id={:?} title={:?}", config.id, config.title);
+
+    // println!("{}", ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default()).unwrap());
 
     let tray = TrayIcon {
         config,
