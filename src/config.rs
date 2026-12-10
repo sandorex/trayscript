@@ -20,17 +20,21 @@ fn next_id_str() -> String {
     format!("item#{}", next_id())
 }
 
+fn default_true() -> bool { true }
+
+// TODO serde skip values that are default #[serde(skip_serializing_if = "Map::is_empty")]
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct RadioItem {
         pub label: String,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub enabled: bool,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub visible: bool,
 
         /// @optional
@@ -58,19 +62,20 @@ impl Default for RadioItem {
 // TODO rename to Generic or Item or smth??
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct MenuItemStandard {
         pub label: String,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "next_id_str")]
         pub id: String,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub enabled: bool,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub visible: bool,
 
         /// @optional
@@ -104,19 +109,20 @@ impl Default for MenuItemStandard {
 
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct MenuItemCheck {
         pub label: String,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "next_id_str")]
         pub id: String,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub enabled: bool,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub visible: bool,
 
         /// @optional
@@ -168,15 +174,16 @@ impl Default for MenuItemCheck {
 
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct MenuItemSubMenu {
         pub label: String,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub enabled: bool,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub visible: bool,
 
         /// @optional
@@ -207,19 +214,18 @@ impl Default for MenuItemSubMenu {
 
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct MenuItemRadioGroup {
-        pub label: String,
-
         /// @optional
         #[serde(default = "next_id_str")]
         pub id: String,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub enabled: bool,
 
         /// @optional
-        #[serde(default)]
+        #[serde(default = "default_true")]
         pub visible: bool,
 
         /// @optional
@@ -248,7 +254,6 @@ code_docs_struct! {
 impl Default for MenuItemRadioGroup {
     fn default() -> Self {
         Self {
-            label: "Unnamed".to_string(),
             id: next_id_str(),
             enabled: true,
             visible: true,
@@ -275,6 +280,7 @@ code_docs_enum! {
 code_docs_struct! {
     /// Contains all the settings for the tray icon and its items
     #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
     pub struct Config {
         /// Tray indicator identifier, must be unique
         pub id: String,
@@ -344,7 +350,10 @@ impl Config {
         // reset id always
         reset_id();
 
-        ron::from_str(input)
+        let options = ron::Options::default()
+            .with_default_extension(ron::extensions::Extensions::IMPLICIT_SOME);
+
+        options.from_str(input)
             .with_context(|| anyhow::anyhow!("Could not parse input string"))
     }
 }

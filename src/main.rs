@@ -1,6 +1,7 @@
 mod cli;
 mod config;
 mod docs;
+mod example;
 
 use std::collections::{HashMap, HashSet};
 use clap::Parser;
@@ -144,9 +145,21 @@ impl TrayIcon {
         }
     }
 
-    // TODO make command an option?
     fn execute(command: &str, args: Vec<&str>) {
-        println!("would execute \"{command} {}\"", args.join(" "));
+        // TODO the quoting may bite me in the arse
+        let command = format!("{command} {}", args.join(" "));
+
+        // TODO use $SHELL instead?
+        let cmd = std::process::Command::new("bash")
+            .arg("-c")
+            .arg(&command)
+            .status();
+
+        match cmd {
+            Ok(status) if status.success() => log::info!("Command {command:?} ran successfully"),
+            Ok(status) => log::error!("Command {command:?} failed with code {:?}", status.code()),
+            Err(_) => log::error!("Could not execute shell"),
+        }
     }
 }
 
@@ -230,10 +243,14 @@ impl ksni::Tray for TrayIcon {
         }
 
         if self.config.impl_exit {
+            items.push(MenuItem::Separator);
             items.push(MenuItem::Standard(StandardItem {
                 label: "Exit".into(),
                 icon_name: "application-exit".into(),
-                activate: Box::new(|_| std::process::exit(0)), // TODO does this quit properly?
+                activate: Box::new(|_| {
+                    log::info!("Quitting..");
+                    std::process::exit(0); // TODO does this quit properly?
+                }),
                 ..Default::default()
             }));
         }
@@ -242,7 +259,6 @@ impl ksni::Tray for TrayIcon {
     }
 }
 
-// TODO read the actual config file from cli args
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
     env_logger::Builder::from_env(env_logger::Env::default().default_filter_or(
@@ -258,82 +274,21 @@ async fn main() {
     // TODO prevent starting twice with same config, prob use the id?
 
     let cli_args = cli::Cli::parse();
-    dbg!(&cli_args);
 
     if cli_args.docs {
         docs::print_docs();
         return;
     }
 
-    // TODO
-    if cli_args.example {
-        todo!("example not implemented yet");
-    }
+    // TODO Error checking and proper error messages
+    // use example config if requested
+    let config = if cli_args.example {
+        // show the config to the user
+        println!("{0}\n{1}{0}", "---- EXAMPLE CONFIG ----", example::CONFIG_RAW);
 
-    let config = config::Config {
-        id: "io.github.sandorex.trayscript".to_string(),
-        impl_exit: true,
-        items: vec![
-            config::MenuItem::Standard(config::MenuItemStandard {
-                ..Default::default()
-            }),
-            config::MenuItem::Standard(config::MenuItemStandard {
-                ..Default::default()
-            }),
-            config::MenuItem::Check(config::MenuItemCheck {
-                ..Default::default()
-            }),
-            config::MenuItem::Check(config::MenuItemCheck {
-                id: "my_checkbox".to_string(),
-                label: "inverted".to_string(),
-                checked: true,
-                ..Default::default()
-            }),
-            config::MenuItem::Separator,
-            config::MenuItem::RadioGroup(config::MenuItemRadioGroup {
-                index: 2,
-                items: vec![
-                    config::RadioItem {
-                        ..Default::default()
-                    },
-                    config::RadioItem {
-                        ..Default::default()
-                    },
-                    config::RadioItem {
-                        ..Default::default()
-                    }
-                ],
-                ..Default::default()
-            }),
-            config::MenuItem::SubMenu(config::MenuItemSubMenu {
-                items: vec![
-                    config::MenuItem::Standard(config::MenuItemStandard {
-                        label: "Hello!".to_string(),
-                        ..Default::default()
-                    }),
-                    config::MenuItem::Standard(config::MenuItemStandard {
-                        label: "World!".to_string(),
-                        ..Default::default()
-                    }),
-                    config::MenuItem::SubMenu(config::MenuItemSubMenu {
-                        items: vec![
-                            config::MenuItem::Standard(config::MenuItemStandard {
-                                label: "World!".to_string(),
-                                ..Default::default()
-                            }),
-                            config::MenuItem::Standard(config::MenuItemStandard {
-                                label: "Hello!".to_string(),
-                                ..Default::default()
-                            }),
-                        ],
-                        ..Default::default()
-                    }),
-                ],
-                ..Default::default()
-            }),
-            config::MenuItem::Separator,
-        ],
-        ..Default::default()
+        config::Config::from_string(example::CONFIG_RAW).unwrap()
+    } else {
+        config::Config::from_file(&cli_args.config.unwrap()).unwrap()
     };
 
     if config.id.trim().is_empty() {
@@ -341,9 +296,9 @@ async fn main() {
         return;
     }
 
-    log::info!("Initialization id={:?} title={:?}", config.id, config.title);
-
-    println!("{}", ron::ser::to_string_pretty(&config, ron::ser::PrettyConfig::default()).unwrap());
+    log::info!("Initialization");
+    log::info!("id={:?}", config.id);
+    log::info!("title={:?}", config.title);
 
     let tray = TrayIcon {
         config,

@@ -1,4 +1,3 @@
-use std::path::PathBuf;
 use clap::{Args, Parser, Subcommand};
 
 // TODO allow aliases like "cosmic" which would load ~/.config/trayscript/cosmic.ron
@@ -12,12 +11,10 @@ pub struct Cli {
     /// Prints compile-time documentation for the config types
     #[clap(long, exclusive = true)]
     pub docs: bool,
-}
 
-#[derive(Args, Debug, Clone)]
-pub struct CmdSimple {
-    // #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
-    // pub action_list: Vec<String>,
+    /// Config file path
+    #[arg(required_unless_present_any = ["example", "docs"])]
+    pub config: Option<String>,
 }
 
 #[cfg(test)]
