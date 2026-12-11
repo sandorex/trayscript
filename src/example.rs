@@ -4,7 +4,7 @@ pub const CONFIG_RAW: &str = r#"(
     id: "io.github.sandorex.trayscript.example",
     title: "Trayscript Example",
     impl_exit: true,
-    icon_name: Some("dialog-information"),
+    icon_name: "dialog-information",
     items: [
         Standard((
             label: "First Item",

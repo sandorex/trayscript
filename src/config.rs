@@ -22,7 +22,6 @@ fn next_id_str() -> String {
 
 fn default_true() -> bool { true }
 
-// TODO serde skip values that are default #[serde(skip_serializing_if = "Map::is_empty")]
 code_docs_struct! {
     #[derive(Debug, Clone, Serialize, Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -43,7 +42,7 @@ code_docs_struct! {
 
         /// @optional
         #[serde(default)]
-        pub icon_path: Option<PathBuf>,
+        pub icon_path: Option<String>,
     }
 }
 
@@ -84,7 +83,7 @@ code_docs_struct! {
 
         /// @optional
         #[serde(default)]
-        pub icon_path: Option<PathBuf>,
+        pub icon_path: Option<String>,
 
         /// @optional
         /// Command ran when item is clicked
@@ -131,7 +130,7 @@ code_docs_struct! {
 
         /// @optional
         #[serde(default)]
-        pub icon_path: Option<PathBuf>,
+        pub icon_path: Option<String>,
 
         /// @optional
         /// Makes the checkbox start checked
@@ -192,7 +191,7 @@ code_docs_struct! {
 
         /// @optional
         #[serde(default)]
-        pub icon_path: Option<PathBuf>,
+        pub icon_path: Option<String>,
 
         /// Items contained in the submenu
         pub items: Vec<MenuItem>,

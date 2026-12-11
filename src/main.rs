@@ -3,22 +3,12 @@ mod config;
 mod docs;
 mod example;
 
-use std::collections::{HashMap, HashSet};
+use std::{collections::{HashMap, HashSet}, io::Cursor, sync::{Mutex, OnceLock}};
 use clap::Parser;
 use ksni::TrayMethods;
+use image::GenericImageView;
 
-// TODO make an option where you can update the icon dynamically, maybe even from text?
-
-// TODO allow inputting data in RON or JSON format like update on newline? something like proycon-wayout
-// the point is to allow building complex interface with simple script
-
-// TODO a pipe or smth that allows script to store state?
-// TODO this could allow state in the tray icon? i could do shell command and then deserialize
-// output for variables etc?
-//
-// but the point is if you keep the state you could write a shell script that can run depending on
-// the state like 'brightness.sh {brightness}' so you scroll and it triggers with brightness?
-// very similar to how waybar/eww work
+// TODO add option to hardcode icons in base64(?) format in the config, so they are in the config file
 
 #[derive(Debug, Default)]
 struct TrayIcon {
@@ -31,11 +21,88 @@ struct TrayIcon {
     radiogroup_state: HashMap<String, usize>,
 }
 
+// NOTE both `get_image_ksni` and `get_image_data` are inefficient but `ksni` crate requires
+// owned data so it has to be cloned every single time, unless whole tray indicator support is
+// rewritten from scratch i cannot get around it
 impl TrayIcon {
+    fn get_image(&self, path: &str) -> Option<image::DynamicImage> {
+        let buf = match std::fs::read(&path) {
+            Ok(x) => x,
+            Err(err) => {
+                log::error!("could not read image {path:?}: {err}");
+                return None;
+            }
+        };
+
+        let img = match image::load_from_memory(&buf) {
+            Ok(x) => x,
+            Err(err) => {
+                log::error!("could not load image {path:?}: {err}");
+                return None;
+            }
+        };
+
+        Some(img)
+    }
+
+    fn get_image_ksni(&self, path: &str) -> Option<ksni::Icon> {
+        static CACHE: OnceLock<Mutex<HashMap<String, ksni::Icon>>> = OnceLock::new();
+        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+        // return cached image
+        if let Some(img) = cache.lock().unwrap().get(path) {
+            return Some(img.clone());
+        }
+
+        log::debug!("Loading image {path:?} (ksni)");
+
+        let img = self.get_image(path)?;
+
+        let (w, h) = img.dimensions();
+        let mut data = img.into_rgba8().into_vec();
+
+        assert_eq!(data.len() % 4, 0);
+
+        for pixel in data.chunks_exact_mut(4) {
+            pixel.rotate_right(1); // rgba to argb
+        }
+
+        let icon = ksni::Icon {
+            width: w as i32,
+            height: h as i32,
+            data,
+        };
+
+        cache.lock().unwrap().insert(path.to_string(), icon);
+
+        Some(cache.lock().unwrap().get(path).unwrap().clone())
+    }
+
+    fn get_image_data(&self, path: &str) -> Option<Vec<u8>> {
+        static CACHE: OnceLock<Mutex<HashMap<String, Vec<u8>>>> = OnceLock::new();
+        let cache = CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+
+        // return cached image
+        if let Some(img) = cache.lock().unwrap().get(path) {
+            return Some(img.clone());
+        }
+
+        log::debug!("Loading image {path:?}");
+
+        let img = self.get_image(path)?;
+
+        let mut icon: Vec<u8> = Vec::with_capacity(320);
+        img.write_to(&mut Cursor::new(&mut icon), image::ImageFormat::Png)
+            .expect("could not convert image to PNG");
+
+        cache.lock().unwrap().insert(path.to_string(), icon);
+
+        Some(cache.lock().unwrap().get(path).unwrap().clone())
+    }
+
     pub fn convert(&self, item: config::MenuItem) -> ksni::MenuItem<Self> {
         use ksni::menu::*;
 
-        // TODO icon_data loading
         match item {
             config::MenuItem::Separator => ksni::MenuItem::<Self>::Separator,
             config::MenuItem::Standard(standard) => ksni::MenuItem::Standard(StandardItem {
@@ -43,6 +110,7 @@ impl TrayIcon {
                 enabled: standard.enabled,
                 visible: standard.visible,
                 icon_name: standard.icon_name.unwrap_or_default(),
+                icon_data: standard.icon_path.as_ref().and_then(|x| self.get_image_data(x)).unwrap_or(vec![]),
                 activate: Box::new(move |s| {
                     log::debug!("Item {:?} activated", standard.id);
 
@@ -62,6 +130,7 @@ impl TrayIcon {
                 enabled: check.enabled,
                 visible: check.visible,
                 icon_name: check.icon_name.unwrap_or_default(),
+                icon_data: check.icon_path.as_ref().and_then(|x| self.get_image_data(x)).unwrap_or(vec![]),
                 checked: self.checkbox_state.contains(&check.id) != check.checked, // NOTE: XOR
                 activate: Box::new(move |s| {
                     let value = s.checkbox_state.contains(&check.id) != check.checked;
@@ -124,11 +193,12 @@ impl TrayIcon {
                         Self::execute(command, vec![&index]);
                     }
                 }),
-                options: group.items.into_iter().map(|x| ksni::menu::RadioItem {
-                    label: x.label,
-                    enabled: x.enabled,
-                    visible: x.visible,
-                    icon_name: x.icon_name.unwrap_or_default(),
+                options: group.items.into_iter().map(|item| ksni::menu::RadioItem {
+                    label: item.label,
+                    enabled: item.enabled,
+                    visible: item.visible,
+                    icon_name: item.icon_name.unwrap_or_default(),
+                    icon_data: item.icon_path.as_ref().and_then(|x| self.get_image_data(x)).unwrap_or(vec![]),
                     ..Default::default()
                 }).collect(),
                 ..Default::default()
@@ -138,6 +208,8 @@ impl TrayIcon {
                 enabled: menu.enabled,
                 visible: menu.visible,
                 icon_name: menu.icon_name.unwrap_or_default(),
+                icon_data: menu.icon_path.as_ref().and_then(|x| self.get_image_data(x)).unwrap_or(vec![]),
+
                 // just convert the items
                 submenu: menu.items.clone().into_iter().map(|x| self.convert(x)).collect(),
                 ..Default::default()
@@ -145,6 +217,7 @@ impl TrayIcon {
         }
     }
 
+    // TODO is there any way to detect if child failed with spawn?
     fn execute(command: &str, args: Vec<&str>) {
         // TODO the quoting may bite me in the arse
         let command = format!("{command} {}", args.join(" "));
@@ -153,18 +226,16 @@ impl TrayIcon {
         let cmd = std::process::Command::new("bash")
             .arg("-c")
             .arg(&command)
-            .status();
+            .env("TRAYSCRIPT", env!("CARGO_PKG_VERSION")) // for detecting trayscript
+            .spawn(); // NOTE if status is used then whole thread is blocked
 
         match cmd {
-            Ok(status) if status.success() => log::info!("Command {command:?} ran successfully"),
-            Ok(status) => log::error!("Command {command:?} failed with code {:?}", status.code()),
-            Err(_) => log::error!("Could not execute shell"),
+            Ok(x) => log::info!("Command {command:?} started (pid={})", x.id()),
+            Err(err) => log::error!("Could not execute shell command: {err}"),
         }
     }
 }
 
-// TODO how do i make it dynamic whether i want the menu to open on left click?
-// i dont even see a function to call the menu myself??
 impl ksni::Tray for TrayIcon {
     fn id(&self) -> String {
         self.config.id.clone()
@@ -172,6 +243,14 @@ impl ksni::Tray for TrayIcon {
 
     fn icon_name(&self) -> String {
         self.config.icon_name.clone().unwrap_or_default()
+    }
+
+    fn icon_pixmap(&self) -> Vec<ksni::Icon> {
+        if let Some(icon_path) = &self.config.icon_path && let Some(image) = self.get_image_ksni(icon_path) {
+            vec![image]
+        } else {
+            vec![]
+        }
     }
 
     fn title(&self) -> String {
@@ -305,6 +384,7 @@ async fn main() {
         ..Default::default()
     };
 
+    // TODO error handling
     let _handle = tray.spawn().await.unwrap();
 
     std::future::pending().await
