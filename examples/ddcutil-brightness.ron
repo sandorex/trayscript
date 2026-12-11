@@ -4,7 +4,6 @@
 // Do note that `monb` is external script, it could be written in here but this way i can share code
 // between multiple functions
 
-```ron
 (
     id: "trayscript.ddcutil-widget",
     title: "Brightness Control",
@@ -28,4 +27,3 @@
         )),
     ],
 )
-```
