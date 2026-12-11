@@ -169,6 +169,12 @@ impl TrayIcon {
                 selected: *self.radiogroup_state.get(&group.id).unwrap_or(&group.index),
                 select: Box::new(move |s, i| {
                     let old = s.radiogroup_state.insert(group.id.clone(), i).unwrap_or(group.index);
+
+                    // do not trigger when same index is pressed twice
+                    if i == old {
+                        return;
+                    }
+
                     log::debug!("RadioGroup {:?} activated, index: {old} -> {i}", group.id);
 
                     let index = format!("{}", i);
