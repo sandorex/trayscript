@@ -1,6 +1,7 @@
-use clap::{Args, Parser, Subcommand};
+use clap::{Parser};
 
 // TODO allow aliases like "cosmic" which would load ~/.config/trayscript/cosmic.ron
+/// Creates tray indicator icon with custom menu from a config file
 #[derive(Parser, Debug, Clone)]
 #[command(author, version, about)]
 pub struct Cli {
@@ -12,7 +13,7 @@ pub struct Cli {
     #[clap(long, exclusive = true)]
     pub docs: bool,
 
-    /// Config file path
+    /// Config file path, the directory becomes CWD
     #[arg(required_unless_present_any = ["example", "docs"])]
     pub config: Option<String>,
 }

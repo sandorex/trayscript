@@ -3,19 +3,22 @@ mod config;
 mod docs;
 mod example;
 
-use std::{collections::{HashMap, HashSet}, io::Cursor, sync::{Mutex, OnceLock}};
+use std::{collections::{HashMap}, io::Cursor, path::Path, sync::{Mutex, OnceLock}};
 use clap::Parser;
 use ksni::TrayMethods;
 use image::GenericImageView;
 
-// TODO add option to hardcode icons in base64(?) format in the config, so they are in the config file
+// TODO dynamic variables in text with commands that update them? use about_to_show() method
+
+/// This is the ID provided to `command_any_action` when tray even occurs
+const ROOT_ACTION_ID: &str = "@";
 
 #[derive(Debug, Default)]
 struct TrayIcon {
     pub config: config::Config,
 
     /// Contains state of CheckBox items
-    checkbox_state: HashSet<String>,
+    checkbox_state: HashMap<String, bool>,
 
     /// Contains state of RadioGroup items
     radiogroup_state: HashMap<String, usize>,
@@ -100,7 +103,7 @@ impl TrayIcon {
         Some(cache.lock().unwrap().get(path).unwrap().clone())
     }
 
-    pub fn convert(&self, item: config::MenuItem) -> ksni::MenuItem<Self> {
+    fn convert(&self, item: config::MenuItem) -> ksni::MenuItem<Self> {
         use ksni::menu::*;
 
         match item {
@@ -115,11 +118,11 @@ impl TrayIcon {
                     log::debug!("Item {:?} activated", standard.id);
 
                     if let Some(command) = &s.config.command_any_action {
-                        Self::execute(command, vec![&standard.id, "item"]);
+                        s.execute(vec![command, &standard.id, "item"]);
                     }
 
                     if let Some(command) = &standard.command {
-                        Self::execute(command, vec![]);
+                        s.execute(vec![command]);
                     }
                 }),
 
@@ -131,47 +134,31 @@ impl TrayIcon {
                 visible: check.visible,
                 icon_name: check.icon_name.unwrap_or_default(),
                 icon_data: check.icon_path.as_ref().and_then(|x| self.get_image_data(x)).unwrap_or(vec![]),
-                checked: self.checkbox_state.contains(&check.id) != check.checked, // NOTE: XOR
+                checked: *self.checkbox_state.get(&check.id).unwrap_or(&check.checked),
                 activate: Box::new(move |s| {
-                    let value = s.checkbox_state.contains(&check.id) != check.checked;
-                    log::debug!("CheckBox {:?} activated, value: {value} -> {}", check.id, !value);
+                    let value = *s.checkbox_state.get(&check.id).unwrap_or(&check.checked);
+                    log::debug!("CheckBox {:?} activated, value: {} -> {}", check.id, value, !value);
 
-                    let value_str = format!("{}", value);
+                    let value_str = format!("{}", !value);
                     if let Some(command) = &s.config.command_any_action {
-                        Self::execute(command, vec![&check.id, "check", &value_str]);
+                        s.execute(vec![command, &check.id, "check", &value_str]);
                     }
 
                     if let Some(command) = &check.command {
-                        Self::execute(command, vec![&value_str]);
+                        s.execute(vec![command, &value_str]);
                     }
 
-                    let on = || {
-                        if let Some(command) = &check.command_on {
-                            Self::execute(command, vec![]);
-                        }
-                    };
+                    if value {
+                        s.checkbox_state.insert(check.id.clone(), false);
 
-                    let off = || {
                         if let Some(command) = &check.command_off {
-                            Self::execute(command, vec![]);
-                        }
-                    };
-
-                    if s.checkbox_state.contains(&check.id) {
-                        s.checkbox_state.remove(&check.id);
-
-                        if check.checked {
-                            on();
-                        } else {
-                            off();
+                            s.execute(vec![command]);
                         }
                     } else {
-                        s.checkbox_state.insert(check.id.clone());
+                        s.checkbox_state.insert(check.id.clone(), true);
 
-                        if check.checked {
-                            off();
-                        } else {
-                            on();
+                        if let Some(command) = &check.command_on {
+                            s.execute(vec![command]);
                         }
                     }
                 }),
@@ -186,11 +173,11 @@ impl TrayIcon {
 
                     let index = format!("{}", i);
                     if let Some(command) = &s.config.command_any_action {
-                        Self::execute(command, vec![&group.id, "radio", &index]);
+                        s.execute(vec![command, &group.id, "radio", &index]);
                     }
 
                     if let Some(command) = &group.command_on_change {
-                        Self::execute(command, vec![&index]);
+                        s.execute(vec![command, &index]);
                     }
                 }),
                 options: group.items.into_iter().map(|item| ksni::menu::RadioItem {
@@ -217,15 +204,27 @@ impl TrayIcon {
         }
     }
 
+    // TODO write a test for the commant quoting with nested quotes etc
     // TODO is there any way to detect if child failed with spawn?
-    fn execute(command: &str, args: Vec<&str>) {
-        // TODO the quoting may bite me in the arse
-        let command = format!("{command} {}", args.join(" "));
+    fn execute(&self, command: Vec<&str>) {
+        // let command = command.join(" ");
 
-        // TODO use $SHELL instead?
-        let cmd = std::process::Command::new("bash")
-            .arg("-c")
-            .arg(&command)
+        // NOTE i feel like bash is a sane default as it's pretty much available everywhere?
+        let shell = self.config.shell.clone().unwrap_or(vec![
+            "bash".to_string(), "-c".to_string()
+        ]);
+
+        let shell_cmd = &shell[0];
+        let shell_args = &shell[1..];
+
+        // NOTE this allows optionally using bash script args `bash -c 'echo $1' $0 $1 $2 ...`
+        let cmd = std::process::Command::new(shell_cmd)
+            .args(shell_args)
+            .arg(&command[0])
+            // TODO is this a good idea?
+            // set a value for $0 otherwise things get kinda weird
+            .arg(std::env::current_exe().expect("couldnt find executable path"))
+            .args(&command[1..])
             .env("TRAYSCRIPT", env!("CARGO_PKG_VERSION")) // for detecting trayscript
             .spawn(); // NOTE if status is used then whole thread is blocked
 
@@ -246,15 +245,24 @@ impl ksni::Tray for TrayIcon {
     }
 
     fn icon_pixmap(&self) -> Vec<ksni::Icon> {
-        if let Some(icon_path) = &self.config.icon_path && let Some(image) = self.get_image_ksni(icon_path) {
-            vec![image]
-        } else {
-            vec![]
-        }
+        self.config.icon_path
+            .clone()
+            .and_then(|x| self.get_image_ksni(&x))
+            .map(|x| vec![x])
+            .unwrap_or(vec![])
     }
 
     fn title(&self) -> String {
         self.config.title.clone()
+    }
+
+    fn tool_tip(&self) -> ksni::ToolTip {
+        // TODO idk how this works across multiple desktops, on KDE its basically hover tooltip
+        ksni::ToolTip {
+            title: self.config.title.clone(),
+            description: self.config.description.clone().unwrap_or_default(),
+            ..Default::default()
+        }
     }
 
     fn scroll(&mut self, delta: i32, orientation: ksni::Orientation) {
@@ -265,22 +273,22 @@ impl ksni::Tray for TrayIcon {
             ksni::Orientation::Vertical => {
                 let delta_str = format!("{}", delta);
                 if let Some(command) = &self.config.command_any_action {
-                    Self::execute(command, vec![&self.id(), "vscroll", &delta_str]);
+                    self.execute(vec![command, ROOT_ACTION_ID, "vscroll", &delta_str]);
                 }
 
                 if let Some(command) = &self.config.command_scroll {
-                    Self::execute(command, vec![&delta_str]);
+                    self.execute(vec![command, &delta_str]);
                 }
 
                 // NOTE i do not want negative sign in these arguments
                 let delta_str = format!("{}", delta.abs());
                 if delta > 0 {
                     if let Some(command) = &self.config.command_scroll_up {
-                        Self::execute(command, vec![&delta_str]);
+                        self.execute(vec![command, &delta_str]);
                     }
                 } else {
                     if let Some(command) = &self.config.command_scroll_down {
-                        Self::execute(command, vec![&delta_str]);
+                        self.execute(vec![command, &delta_str]);
                     }
                 }
             },
@@ -291,11 +299,11 @@ impl ksni::Tray for TrayIcon {
         log::debug!("Activate");
 
         if let Some(command) = &self.config.command_any_action {
-            Self::execute(command, vec![&self.id(), "activate"]);
+            self.execute(vec![command, ROOT_ACTION_ID, "activate"]);
         }
 
         if let Some(command) = &self.config.command_activate {
-            Self::execute(command, vec![]);
+            self.execute(vec![command, ]);
         }
     }
 
@@ -303,11 +311,11 @@ impl ksni::Tray for TrayIcon {
         log::debug!("Activate2");
 
         if let Some(command) = &self.config.command_any_action {
-            Self::execute(command, vec![&self.id(), "activate2"]);
+            self.execute(vec![command, ROOT_ACTION_ID, "activate2"]);
         }
 
         if let Some(command) = &self.config.command_activate_secondary {
-            Self::execute(command, vec![]);
+            self.execute(vec![command, ]);
         }
     }
 
@@ -367,7 +375,23 @@ async fn main() {
 
         config::Config::from_string(example::CONFIG_RAW).unwrap()
     } else {
-        config::Config::from_file(&cli_args.config.unwrap()).unwrap()
+        let config_path = cli_args.config.as_ref().unwrap();
+
+        let config = match config::Config::from_file(config_path) {
+            Ok(x) => x,
+            Err(err) => {
+                log::error!("Error reading config {config_path:?}: {err}");
+                std::process::exit(1);
+            },
+        };
+
+        // ensure CWD is where the config is, if it fails then its probably current directory?
+        if let Some(config_dir) = Path::new(config_path).parent() {
+            std::env::set_current_dir(config_dir)
+                .expect(&format!("could not switch CWD to {config_dir:?}"));
+        }
+
+        config
     };
 
     if config.id.trim().is_empty() {

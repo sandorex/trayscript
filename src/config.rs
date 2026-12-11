@@ -288,6 +288,19 @@ code_docs_struct! {
         pub title: String,
 
         /// @optional
+        /// Description showed in tooltip / hover
+        #[serde(default)]
+        pub description: Option<String>,
+
+        /// @optional
+        /// Shell command to use, it is passed verbatim so make sure to write it properly for
+        /// example bash `bash -c`
+        ///
+        /// Defaults to `bash -c`
+        #[serde(default)]
+        pub shell: Option<Vec<String>>,
+
+        /// @optional
         /// Adds exit menu entry at the bottom
         #[serde(default)]
         pub impl_exit: bool,
